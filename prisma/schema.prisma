@@ -8,15 +8,90 @@ datasource db {
 }
 
 model Trip {
-  id               String   @id @default(cuid())
-  driverName       String?
-  vehicleModel     String?
-  licensePlate     String?
-  pickupLocation   String
-  dropoffLocation  String
-  estimatedMins    Int
-  distanceKm       Float
-  totalFare        Float
-  status           String   @default("PENDING")
-  createdAt        DateTime @default(now())
+  id              String   @id @default(cuid())
+  driverName      String?
+  vehicleModel    String?
+  licensePlate    String?
+  pickupLocation  String
+  dropoffLocation String
+  estimatedMins   Int
+  distanceKm      Float
+  totalFare       Float
+  status          String   @default("PENDING")
+  createdAt       DateTime @default(now())
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  slug      String   @unique
+  icon      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  places Place[]
+}
+
+model Place {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  address     String
+  city        String
+  state       String
+  latitude    Float?
+  longitude   Float?
+  phone       String?
+  website     String?
+  rating      Float?
+  priceLevel  String?
+  featured    Boolean  @default(false)
+  active      Boolean  @default(true)
+  categoryId  String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category Category     @relation(fields: [categoryId], references: [id])
+  images   PlaceImage[]
+  events   Event[]
+
+  @@index([categoryId])
+  @@index([city, state])
+  @@index([featured])
+}
+
+model PlaceImage {
+  id        String   @id @default(cuid())
+  url       String
+  altText   String?
+  sortOrder Int      @default(0)
+  placeId   String
+  createdAt DateTime @default(now())
+
+  place Place @relation(fields: [placeId], references: [id], onDelete: Cascade)
+
+  @@index([placeId])
+}
+
+model Event {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String?
+  startsAt    DateTime
+  endsAt      DateTime?
+  imageUrl    String?
+  ticketUrl   String?
+  featured    Boolean   @default(false)
+  active      Boolean   @default(true)
+  placeId     String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  place Place @relation(fields: [placeId], references: [id], onDelete: Cascade)
+
+  @@index([placeId])
+  @@index([startsAt])
+  @@index([featured])
 }
