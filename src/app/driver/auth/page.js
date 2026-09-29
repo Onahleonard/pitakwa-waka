@@ -24,7 +24,7 @@ export default function DriverLogin() {
             <Shield className="w-6 h-6" />
           </div>
           <h1 className="text-xl font-bold text-white">Driver Portal Access</h1>
-          <p className="text-xs text-slate-400">Restricted to onboarded LeoColDrive drivers</p>
+          <p className="text-xs text-slate-400">Restricted to onboarded Pitakwa Waka drivers</p>
         </div>
 
         <form onSubmit={handleLogin} className="space-y-4">

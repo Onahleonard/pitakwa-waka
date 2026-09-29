@@ -26,7 +26,7 @@ export default function DriverDashboard() {
       <header className="w-full max-w-md flex items-center justify-between py-4 border-b border-slate-800">
         <div className="flex items-center gap-2">
           <Car className="w-6 h-6 text-emerald-400" />
-          <h1 className="text-xl font-bold tracking-tight">LeoColDrive Dispatch</h1>
+          <h1 className="text-xl font-bold tracking-tight">Pitakwa Waka Dispatch</h1>
         </div>
         <span className="text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2.5 py-1 rounded-full font-medium">
           Online

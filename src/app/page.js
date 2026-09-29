@@ -1,8 +1,8 @@
-'use client';
+﻿'use client';
 
 import { useState, useEffect } from "react";
 
-export default function LeoColDriveBooking() {
+export default function PitakwaWakaBooking() {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [activeTrip, setActiveTrip] = useState(null);
@@ -57,7 +57,7 @@ export default function LeoColDriveBooking() {
   return (
     <div className="max-w-2xl mx-auto my-10 p-6 bg-white shadow-xl rounded-2xl border border-gray-100">
       <div className="mb-8 text-center">
-        <h1 className="text-2xl font-bold text-gray-900">LeoColDrive</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Pitakwa Waka</h1>
         <p className="text-sm text-gray-500">Premium Ride & Transport Service</p>
 
         <div className="flex justify-center items-center gap-4 mt-6">
@@ -200,3 +200,4 @@ export default function LeoColDriveBooking() {
     </div>
   );
 }
+
