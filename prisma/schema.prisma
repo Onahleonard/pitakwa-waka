@@ -1,0 +1,22 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Trip {
+  id               String   @id @default(cuid())
+  driverName       String?
+  vehicleModel     String?
+  licensePlate     String?
+  pickupLocation   String
+  dropoffLocation  String
+  estimatedMins    Int
+  distanceKm       Float
+  totalFare        Float
+  status           String   @default("PENDING")
+  createdAt        DateTime @default(now())
+}
