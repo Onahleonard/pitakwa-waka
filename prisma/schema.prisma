@@ -9,17 +9,37 @@ datasource db {
 }
 
 model Trip {
-  id              String   @id @default(cuid())
-  driverName      String?
-  vehicleModel    String?
-  licensePlate    String?
-  pickupLocation  String
-  dropoffLocation String
-  estimatedMins   Int
-  distanceKm      Float
-  totalFare       Float
-  status          String   @default("PENDING")
-  createdAt       DateTime @default(now())
+  id               String     @id @default(cuid())
+  riderId          String?
+  driverId         String?
+  driverName       String?
+  vehicleModel     String?
+  licensePlate     String?
+  pickupLocation   String
+  pickupLatitude   Float?
+  pickupLongitude  Float?
+  dropoffLocation  String
+  dropoffLatitude  Float?
+  dropoffLongitude Float?
+  estimatedMins    Int
+  distanceKm       Float
+  totalFare        Float
+  status           TripStatus @default(PENDING)
+  requestedAt      DateTime   @default(now())
+  acceptedAt       DateTime?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  cancelledAt      DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  rider  User?          @relation("RiderTrips", fields: [riderId], references: [id])
+  driver DriverProfile? @relation("DriverTrips", fields: [driverId], references: [id])
+
+  @@index([riderId])
+  @@index([driverId])
+  @@index([status])
+  @@index([createdAt])
 }
 
 model Category {
@@ -95,4 +115,128 @@ model Event {
   @@index([placeId])
   @@index([startsAt])
   @@index([featured])
+}
+
+enum UserRole {
+  RIDER
+  DRIVER
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+enum DriverOnboardingStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum DriverAvailability {
+  OFFLINE
+  ONLINE
+  BUSY
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum TripStatus {
+  PENDING
+  SEARCHING
+  DRIVER_ASSIGNED
+  DRIVER_ARRIVING
+  DRIVER_ARRIVED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id            String        @id @default(cuid())
+  email         String?       @unique
+  phone         String        @unique
+  firstName     String
+  lastName      String
+  passwordHash  String?
+  role          UserRole      @default(RIDER)
+  status        AccountStatus @default(ACTIVE)
+  emailVerified Boolean       @default(false)
+  phoneVerified Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  driverProfile DriverProfile?
+  sessions      Session[]
+  riderTrips    Trip[]         @relation("RiderTrips")
+
+  @@index([role])
+  @@index([status])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model DriverProfile {
+  id                 String                 @id @default(cuid())
+  userId             String                 @unique
+  driverCode         String                 @unique
+  licenseNumber      String?                @unique
+  onboardingStatus   DriverOnboardingStatus @default(NOT_STARTED)
+  verificationStatus VerificationStatus     @default(PENDING)
+  availability       DriverAvailability     @default(OFFLINE)
+  rating             Float?
+  totalTrips         Int                    @default(0)
+  currentLatitude    Float?
+  currentLongitude   Float?
+  lastLocationAt     DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vehicles Vehicle[]
+  trips    Trip[]    @relation("DriverTrips")
+
+  @@index([onboardingStatus])
+  @@index([verificationStatus])
+  @@index([availability])
+  @@index([currentLatitude, currentLongitude])
+}
+
+model Vehicle {
+  id          String   @id @default(cuid())
+  driverId    String
+  make        String
+  model       String
+  year        Int?
+  color       String?
+  plateNumber String   @unique
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  driver DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([driverId])
+  @@index([active])
 }
