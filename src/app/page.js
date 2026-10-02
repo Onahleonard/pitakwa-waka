@@ -1,203 +1,608 @@
-﻿'use client';
+"use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+
+const DEFAULT_FORM = {
+  pickupLocation: "",
+  dropoffLocation: "",
+  estimatedMins: 25,
+  distanceKm: 12.5,
+  totalFare: 4500,
+};
+
+const TERMINAL_STATUSES = new Set([
+  "COMPLETED",
+  "CANCELLED",
+]);
+
+function formatNaira(value) {
+  return new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    maximumFractionDigits: 0,
+  }).format(Number(value || 0));
+}
 
 export default function PitakwaWakaBooking() {
+  const [user, setUser] = useState(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [activeTrip, setActiveTrip] = useState(null);
+  const [message, setMessage] = useState("");
+  const [formData, setFormData] = useState(DEFAULT_FORM);
 
-  const [formData, setFormData] = useState({
-    pickupLocation: "",
-    dropoffLocation: "",
-    priority: "COMFORT_SPEED_SECURITY",
-    estimatedMins: 25,
-    distanceKm: 12.5,
-    totalFare: 4500,
-  });
-
-  const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
-
-  const handleBooking = async () => {
-    setLoading(true);
+  const loadSession = useCallback(async () => {
     try {
-      const res = await fetch("/api/trips", {
+      const response = await fetch("/api/auth/session", {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+
+      if (!response.ok) {
+        setUser(null);
+        return;
+      }
+
+      const data = await response.json();
+
+      if (
+        !data.user ||
+        data.user.role !== "RIDER" ||
+        data.user.status !== "ACTIVE"
+      ) {
+        setUser(null);
+        return;
+      }
+
+      setUser(data.user);
+    } catch {
+      setUser(null);
+    } finally {
+      setSessionLoading(false);
+    }
+  }, []);
+
+  const loadTrips = useCallback(async () => {
+    try {
+      const response = await fetch("/api/trips", {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+
+      if (!response.ok) {
+        return;
+      }
+
+      const data = await response.json();
+      const trips = Array.isArray(data.trips) ? data.trips : [];
+
+      const current = trips.find(
+        (trip) => !TERMINAL_STATUSES.has(trip.status)
+      );
+
+      if (current) {
+        setActiveTrip(current);
+        setStep(4);
+      }
+    } catch (error) {
+      console.error("Unable to load rider trips:", error);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSession();
+  }, [loadSession]);
+
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+
+    loadTrips();
+  }, [user, loadTrips]);
+
+  useEffect(() => {
+    if (!activeTrip || TERMINAL_STATUSES.has(activeTrip.status)) {
+      return;
+    }
+
+    const interval = window.setInterval(async () => {
+      try {
+        const response = await fetch(
+          `/api/trips?id=${encodeURIComponent(activeTrip.id)}`,
+          {
+            method: "GET",
+            credentials: "include",
+            cache: "no-store",
+          }
+        );
+
+        if (!response.ok) {
+          return;
+        }
+
+        const data = await response.json();
+
+        if (data.trip) {
+          setActiveTrip(data.trip);
+        }
+      } catch (error) {
+        console.error("Trip refresh failed:", error);
+      }
+    }, 5000);
+
+    return () => window.clearInterval(interval);
+  }, [activeTrip?.id, activeTrip?.status]);
+
+  function handleChange(event) {
+    const { name, value } = event.target;
+
+    setFormData((current) => ({
+      ...current,
+      [name]: value,
+    }));
+  }
+
+  async function handleBooking() {
+    setLoading(true);
+    setMessage("");
+
+    try {
+      const response = await fetch("/api/trips", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include",
         body: JSON.stringify(formData),
       });
 
-      if (res.ok) {
-        const trip = await res.json();
-        setActiveTrip(trip);
-        setStep(4);
+      const data = await response.json();
+
+      if (!response.ok) {
+        if (data.trip) {
+          setActiveTrip(data.trip);
+          setStep(4);
+        }
+
+        setMessage(data.error || "Unable to book ride.");
+        return;
       }
-    } catch (err) {
-      console.error("Booking error:", err);
+
+      setActiveTrip(data.trip);
+      setStep(4);
+      setMessage("");
+    } catch {
+      setMessage("Unable to reach the booking service.");
     } finally {
       setLoading(false);
     }
-  };
+  }
 
-  useEffect(() => {
-    if (!activeTrip) return;
+  if (sessionLoading) {
+    return (
+      <main className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <p className="text-sm text-slate-400">
+          Loading Pitakwa Waka...
+        </p>
+      </main>
+    );
+  }
 
-    const interval = setInterval(async () => {
-      const res = await fetch("/api/trips");
-      const trips = await res.json();
-      const current = trips.find((t) => t.id === activeTrip.id);
-      if (current) setActiveTrip(current);
-    }, 3000);
+  if (!user) {
+    return (
+      <main className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <section className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+            Pitakwa Waka
+          </p>
 
-    return () => clearInterval(interval);
-  }, [activeTrip]);
+          <h1 className="mt-3 text-2xl font-bold">
+            Rider authentication required
+          </h1>
+
+          <p className="mt-3 text-sm leading-6 text-slate-400">
+            Ride booking is now connected to verified rider
+            accounts. Sign in or create a rider account before
+            requesting a trip.
+          </p>
+
+          <p className="mt-5 rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs leading-5 text-slate-400">
+            The rider authentication interface will be connected
+            to the existing authentication API in the next
+            experience layer. Anonymous ride creation is disabled.
+          </p>
+        </section>
+      </main>
+    );
+  }
 
   return (
-    <div className="max-w-2xl mx-auto my-10 p-6 bg-white shadow-xl rounded-2xl border border-gray-100">
-      <div className="mb-8 text-center">
-        <h1 className="text-2xl font-bold text-gray-900">Pitakwa Waka</h1>
-        <p className="text-sm text-gray-500">Premium Ride & Transport Service</p>
+    <main className="min-h-screen bg-slate-950 px-4 py-10 text-slate-100">
+      <div className="mx-auto w-full max-w-2xl">
+        <header className="mb-6 rounded-3xl border border-slate-800 bg-slate-900 p-6 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+                Pitakwa Waka
+              </p>
 
-        <div className="flex justify-center items-center gap-4 mt-6">
-          {[1, 2, 3].map((s) => (
-            <div key={s} className="flex items-center gap-2">
-              <span
-                className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold ${
-                  step === s
-                    ? "bg-black text-white"
-                    : step > s
-                    ? "bg-green-500 text-white"
-                    : "bg-gray-200 text-gray-600"
-                }`}
+              <h1 className="mt-2 text-2xl font-bold">
+                Welcome, {user.firstName}
+              </h1>
+
+              <p className="mt-1 text-sm text-slate-400">
+                Secure rider booking and live trip status.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-right">
+              <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                Account
+              </p>
+              <p className="text-xs font-semibold text-emerald-400">
+                {user.role} · {user.status}
+              </p>
+            </div>
+          </div>
+        </header>
+
+        <section className="rounded-3xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+          <div className="mb-8 flex items-center justify-center gap-3">
+            {[1, 2, 3].map((number) => (
+              <div
+                key={number}
+                className="flex items-center gap-3"
               >
-                {step > s ? "?" : s}
-              </span>
-              {s < 3 && <div className="w-12 h-1 bg-gray-200" />}
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${
+                    step === number
+                      ? "bg-emerald-500 text-slate-950"
+                      : step > number
+                        ? "bg-emerald-900 text-emerald-300"
+                        : "bg-slate-800 text-slate-500"
+                  }`}
+                >
+                  {step > number ? "✓" : number}
+                </span>
+
+                {number < 3 && (
+                  <span className="h-px w-10 bg-slate-700" />
+                )}
+              </div>
+            ))}
+          </div>
+
+          {message && (
+            <div className="mb-5 rounded-xl border border-amber-800/50 bg-amber-950/30 p-3 text-xs text-amber-200">
+              {message}
             </div>
-          ))}
-        </div>
+          )}
+
+          {step === 1 && (
+            <div className="space-y-5">
+              <div>
+                <h2 className="text-xl font-bold">
+                  Where are you heading?
+                </h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  Enter your pickup point and destination.
+                </p>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-400">
+                  Pickup location
+                </label>
+
+                <input
+                  type="text"
+                  name="pickupLocation"
+                  value={formData.pickupLocation}
+                  onChange={handleChange}
+                  maxLength={250}
+                  placeholder="e.g. GRA Phase 2, Port Harcourt"
+                  className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm outline-none transition focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-400">
+                  Destination
+                </label>
+
+                <input
+                  type="text"
+                  name="dropoffLocation"
+                  value={formData.dropoffLocation}
+                  onChange={handleChange}
+                  maxLength={250}
+                  placeholder="e.g. Port Harcourt Mall"
+                  className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm outline-none transition focus:border-emerald-500"
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={
+                  !formData.pickupLocation.trim() ||
+                  !formData.dropoffLocation.trim()
+                }
+                onClick={() => setStep(2)}
+                className="w-full rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Continue to ride options
+              </button>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-5">
+              <div>
+                <h2 className="text-xl font-bold">
+                  Select ride comfort
+                </h2>
+
+                <p className="mt-1 text-sm text-slate-400">
+                  Choose the service level for this trip.
+                </p>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFormData((current) => ({
+                      ...current,
+                      totalFare: 4500,
+                    }))
+                  }
+                  className={`rounded-2xl border p-5 text-left transition ${
+                    Number(formData.totalFare) === 4500
+                      ? "border-emerald-500 bg-emerald-500/10"
+                      : "border-slate-700 bg-slate-950"
+                  }`}
+                >
+                  <p className="font-bold">
+                    Executive Standard
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Comfort & speed
+                  </p>
+                  <p className="mt-4 text-lg font-bold text-emerald-400">
+                    {formatNaira(4500)}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFormData((current) => ({
+                      ...current,
+                      totalFare: 7500,
+                    }))
+                  }
+                  className={`rounded-2xl border p-5 text-left transition ${
+                    Number(formData.totalFare) === 7500
+                      ? "border-emerald-500 bg-emerald-500/10"
+                      : "border-slate-700 bg-slate-950"
+                  }`}
+                >
+                  <p className="font-bold">
+                    VIP Premium
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Maximum comfort & premium service
+                  </p>
+                  <p className="mt-4 text-lg font-bold text-emerald-400">
+                    {formatNaira(7500)}
+                  </p>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="rounded-xl border border-slate-700 py-3 text-sm font-semibold"
+                >
+                  Back
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setStep(3)}
+                  className="rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950"
+                >
+                  Review booking
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-5">
+              <div>
+                <h2 className="text-xl font-bold">
+                  Confirm ride details
+                </h2>
+
+                <p className="mt-1 text-sm text-slate-400">
+                  Review your request before dispatch begins.
+                </p>
+              </div>
+
+              <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950 p-5 text-sm">
+                <div>
+                  <p className="text-xs text-slate-500">
+                    Pickup
+                  </p>
+                  <p className="mt-1 font-medium">
+                    {formData.pickupLocation}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-slate-500">
+                    Destination
+                  </p>
+                  <p className="mt-1 font-medium">
+                    {formData.dropoffLocation}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 border-t border-slate-800 pt-4">
+                  <div>
+                    <p className="text-xs text-slate-500">
+                      Estimated time
+                    </p>
+                    <p className="mt-1 font-medium">
+                      {formData.estimatedMins} mins
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-slate-500">
+                      Fare
+                    </p>
+                    <p className="mt-1 font-bold text-emerald-400">
+                      {formatNaira(formData.totalFare)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  disabled={loading}
+                  className="rounded-xl border border-slate-700 py-3 text-sm font-semibold"
+                >
+                  Back
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleBooking}
+                  disabled={loading}
+                  className="rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950 disabled:opacity-50"
+                >
+                  {loading
+                    ? "Requesting ride..."
+                    : "Confirm & book"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 4 && activeTrip && (
+            <div className="space-y-5">
+              <div className="text-center">
+                <span className="inline-flex rounded-full border border-emerald-700 bg-emerald-950 px-4 py-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                  {activeTrip.status}
+                </span>
+
+                <h2 className="mt-4 text-xl font-bold">
+                  Your ride request is active
+                </h2>
+
+                <p className="mt-2 text-sm text-slate-400">
+                  Pitakwa Waka is tracking this booking against
+                  your rider account.
+                </p>
+              </div>
+
+              <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950 p-5 text-sm">
+                <div>
+                  <p className="text-xs text-slate-500">
+                    Booking ID
+                  </p>
+                  <p className="mt-1 break-all font-mono text-xs">
+                    {activeTrip.id}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-slate-500">
+                    Pickup
+                  </p>
+                  <p className="mt-1 font-medium">
+                    {activeTrip.pickupLocation}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-slate-500">
+                    Destination
+                  </p>
+                  <p className="mt-1 font-medium">
+                    {activeTrip.dropoffLocation}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 border-t border-slate-800 pt-4">
+                  <div>
+                    <p className="text-xs text-slate-500">
+                      Fare
+                    </p>
+                    <p className="mt-1 font-bold text-emerald-400">
+                      {formatNaira(activeTrip.totalFare)}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-slate-500">
+                      ETA
+                    </p>
+                    <p className="mt-1 font-medium">
+                      {activeTrip.estimatedMins} mins
+                    </p>
+                  </div>
+                </div>
+
+                {activeTrip.driverName && (
+                  <div className="border-t border-slate-800 pt-4">
+                    <p className="text-xs text-slate-500">
+                      Assigned driver
+                    </p>
+                    <p className="mt-1 font-semibold">
+                      {activeTrip.driverName}
+                    </p>
+
+                    {activeTrip.vehicleModel && (
+                      <p className="mt-1 text-xs text-slate-400">
+                        {activeTrip.vehicleModel}
+                        {activeTrip.licensePlate
+                          ? ` · ${activeTrip.licensePlate}`
+                          : ""}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {TERMINAL_STATUSES.has(activeTrip.status) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTrip(null);
+                    setFormData(DEFAULT_FORM);
+                    setMessage("");
+                    setStep(1);
+                  }}
+                  className="w-full rounded-xl border border-slate-700 py-3 text-sm font-semibold"
+                >
+                  Book another ride
+                </button>
+              )}
+            </div>
+          )}
+        </section>
       </div>
-
-      {step === 1 && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-semibold text-gray-800">1. Where are you heading?</h2>
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 uppercase mb-1">Pickup Location</label>
-            <input
-              type="text"
-              name="pickupLocation"
-              value={formData.pickupLocation}
-              onChange={handleChange}
-              placeholder="e.g. GRA Phase 2, Port Harcourt"
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-black outline-none text-black"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 uppercase mb-1">Dropoff Location</label>
-            <input
-              type="text"
-              name="dropoffLocation"
-              value={formData.dropoffLocation}
-              onChange={handleChange}
-              placeholder="e.g. Port Harcourt Mall"
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-black outline-none text-black"
-            />
-          </div>
-          <button
-            disabled={!formData.pickupLocation || !formData.dropoffLocation}
-            onClick={() => setStep(2)}
-            className="w-full py-3 bg-black text-white rounded-lg font-medium hover:bg-gray-800 disabled:opacity-50 transition"
-          >
-            Continue to Options
-          </button>
-        </div>
-      )}
-
-      {step === 2 && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-semibold text-gray-800">2. Select Ride Comfort</h2>
-          <div className="grid grid-cols-2 gap-4">
-            <button
-              onClick={() => setFormData({ ...formData, totalFare: 4500 })}
-              className={`p-4 border rounded-xl text-left ${
-                formData.totalFare === 4500 ? "border-black bg-gray-50 text-black" : "border-gray-200 text-black"
-              }`}
-            >
-              <div className="font-bold">Executive Standard</div>
-              <div className="text-sm text-gray-500">Comfort & Speed</div>
-              <div className="text-lg font-semibold mt-2">?4,500</div>
-            </button>
-            <button
-              onClick={() => setFormData({ ...formData, totalFare: 7500 })}
-              className={`p-4 border rounded-xl text-left ${
-                formData.totalFare === 7500 ? "border-black bg-gray-50 text-black" : "border-gray-200 text-black"
-              }`}
-            >
-              <div className="font-bold">VIP Premium</div>
-              <div className="text-sm text-gray-500">Maximum Security & Luxury</div>
-              <div className="text-lg font-semibold mt-2">?7,500</div>
-            </button>
-          </div>
-          <div className="flex gap-3">
-            <button
-              onClick={() => setStep(1)}
-              className="w-1/2 py-3 border border-gray-300 text-gray-700 rounded-lg font-medium"
-            >
-              Back
-            </button>
-            <button
-              onClick={() => setStep(3)}
-              className="w-1/2 py-3 bg-black text-white rounded-lg font-medium hover:bg-gray-800 transition"
-            >
-              Review Booking
-            </button>
-          </div>
-        </div>
-      )}
-
-      {step === 3 && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-semibold text-gray-800">3. Confirm Ride Details</h2>
-          <div className="bg-gray-50 p-4 rounded-lg space-y-2 text-sm text-gray-700">
-            <div><strong>Pickup:</strong> {formData.pickupLocation}</div>
-            <div><strong>Destination:</strong> {formData.dropoffLocation}</div>
-            <div><strong>Estimated Time:</strong> {formData.estimatedMins} mins</div>
-            <div className="text-base font-bold text-black pt-2 border-t">
-              Total Amount: ?{formData.totalFare.toLocaleString()}
-            </div>
-          </div>
-          <button
-            onClick={handleBooking}
-            disabled={loading}
-            className="w-full py-3 bg-black text-white rounded-lg font-medium hover:bg-gray-800 transition"
-          >
-            {loading ? "Dispatching Ride..." : "Confirm & Book Now"}
-          </button>
-        </div>
-      )}
-
-      {step === 4 && activeTrip && (
-        <div className="text-center space-y-4 py-4">
-          <div className="inline-block p-3 bg-green-100 text-green-800 rounded-full text-xs font-bold tracking-wide uppercase">
-            Live Status: {activeTrip.status}
-          </div>
-          <h2 className="text-xl font-bold text-black">Connecting You To Driver...</h2>
-          <div className="p-4 border rounded-lg text-left text-sm bg-gray-50 space-y-1 text-black">
-            <p><strong>Booking ID:</strong> {activeTrip.id}</p>
-            <p><strong>Pickup:</strong> {activeTrip.pickupLocation}</p>
-            <p><strong>Dropoff:</strong> {activeTrip.dropoffLocation}</p>
-          </div>
-          <button
-            onClick={() => { setStep(1); setActiveTrip(null); }}
-            className="py-2 px-4 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-100"
-          >
-            Book Another Ride
-          </button>
-        </div>
-      )}
-    </div>
+    </main>
   );
 }
-
