@@ -234,7 +234,62 @@ export default function PitakwaWakaBooking() {
     );
   }
 
-  return (
+
+  async function cancelTrip() {
+    if (!activeTrip?.id) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Cancel this trip request?"
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      setError("");
+
+      const response = await fetch(
+        "/api/trips",
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type":
+              "application/json",
+          },
+          body: JSON.stringify({
+            tripId: activeTrip.id,
+            action: "cancel",
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error ||
+            "Unable to cancel trip."
+        );
+      }
+
+      setActiveTrip(null);
+
+      if (
+        typeof loadTrips === "function"
+      ) {
+        await loadTrips();
+      }
+    } catch (error) {
+      setError(
+        error.message ||
+          "Unable to cancel trip."
+      );
+    }
+  }
+return (
     <main className="min-h-screen bg-slate-950 px-4 py-10 text-slate-100">
       <div className="mx-auto w-full max-w-2xl">
         <header className="mb-6 rounded-3xl border border-slate-800 bg-slate-900 p-6 shadow-xl">
@@ -258,7 +313,7 @@ export default function PitakwaWakaBooking() {
                 Account
               </p>
               <p className="text-xs font-semibold text-emerald-400">
-                {user.role} · {user.status}
+                {user.role} Â· {user.status}
               </p>
             </div>
           </div>
@@ -280,7 +335,7 @@ export default function PitakwaWakaBooking() {
                         : "bg-slate-800 text-slate-500"
                   }`}
                 >
-                  {step > number ? "✓" : number}
+                  {step > number ? "âœ“" : number}
                 </span>
 
                 {number < 3 && (
@@ -591,7 +646,7 @@ export default function PitakwaWakaBooking() {
                       <p className="mt-1 text-xs text-slate-400">
                         {activeTrip.vehicleModel}
                         {activeTrip.licensePlate
-                          ? ` · ${activeTrip.licensePlate}`
+                          ? ` Â· ${activeTrip.licensePlate}`
                           : ""}
                       </p>
                     )}

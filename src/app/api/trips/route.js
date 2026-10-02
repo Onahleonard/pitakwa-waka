@@ -1,54 +1,71 @@
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
 
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { calculateFare } from "@/lib/pricing";
 
-function unauthorized() {
-  return NextResponse.json(
-    { error: "Authentication required." },
-    { status: 401 }
-  );
-}
+const ACTIVE_TRIP_STATUSES = [
+  "PENDING",
+  "SEARCHING",
+  "DRIVER_ASSIGNED",
+  "DRIVER_ARRIVING",
+  "DRIVER_ARRIVED",
+  "IN_PROGRESS",
+];
 
-function forbidden() {
-  return NextResponse.json(
-    { error: "Rider access required." },
-    { status: 403 }
-  );
-}
+const RIDER_CANCELLABLE_STATUSES = [
+  "PENDING",
+  "SEARCHING",
+  "DRIVER_ASSIGNED",
+  "DRIVER_ARRIVING",
+  "DRIVER_ARRIVED",
+];
 
-function badRequest(message) {
+function jsonError(message, status) {
   return NextResponse.json(
     { error: message },
-    { status: 400 }
+    { status }
   );
+}
+
+function cleanText(value) {
+  if (typeof value !== "string") {
+    return "";
+  }
+
+  return value.trim();
+}
+
+function parsePositiveNumber(value) {
+  const number = Number(value);
+
+  if (!Number.isFinite(number) || number <= 0) {
+    return null;
+  }
+
+  return number;
 }
 
 function serializeTrip(trip) {
+  if (!trip) {
+    return null;
+  }
+
   return {
     id: trip.id,
     riderId: trip.riderId,
     driverId: trip.driverId,
-    driverName: trip.driverName,
-    vehicleModel: trip.vehicleModel,
-    licensePlate: trip.licensePlate,
-    pickupLocation: trip.pickupLocation,
-    pickupLatitude: trip.pickupLatitude,
-    pickupLongitude: trip.pickupLongitude,
-    dropoffLocation: trip.dropoffLocation,
-    dropoffLatitude: trip.dropoffLatitude,
-    dropoffLongitude: trip.dropoffLongitude,
-    estimatedMins: trip.estimatedMins,
-    distanceKm: trip.distanceKm,
-    totalFare: trip.totalFare,
     status: trip.status,
-    requestedAt: trip.requestedAt,
+    pickupLocation: trip.pickupLocation,
+    dropoffLocation: trip.dropoffLocation,
+    distanceKm: trip.distanceKm,
+    estimatedMins: trip.estimatedMins,
+    totalFare: trip.totalFare,
+    createdAt: trip.createdAt,
     acceptedAt: trip.acceptedAt,
     startedAt: trip.startedAt,
     completedAt: trip.completedAt,
     cancelledAt: trip.cancelledAt,
-    createdAt: trip.createdAt,
-    updatedAt: trip.updatedAt,
   };
 }
 
@@ -57,59 +74,43 @@ async function requireRider() {
 
   if (!user) {
     return {
-      error: unauthorized(),
-      user: null,
-    };
-  }
-
-  if (user.status !== "ACTIVE") {
-    return {
-      error: NextResponse.json(
-        { error: "Account is not active." },
-        { status: 403 }
+      error: jsonError(
+        "Authentication required.",
+        401
       ),
-      user: null,
     };
   }
 
-  if (user.role !== "RIDER") {
+  if (
+    user.role !== "RIDER" ||
+    user.status !== "ACTIVE"
+  ) {
     return {
-      error: forbidden(),
-      user: null,
+      error: jsonError(
+        "Rider access required.",
+        403
+      ),
     };
   }
 
-  return {
-    error: null,
-    user,
-  };
+  return { user };
 }
 
-function normalizeText(value) {
-  return typeof value === "string" ? value.trim() : "";
+async function getActiveTrip(riderId) {
+  return prisma.trip.findFirst({
+    where: {
+      riderId,
+      status: {
+        in: ACTIVE_TRIP_STATUSES,
+      },
+    },
+    orderBy: {
+      createdAt: "desc",
+    },
+  });
 }
 
-function parsePositiveNumber(value) {
-  const parsed = Number(value);
-
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return null;
-  }
-
-  return parsed;
-}
-
-function parsePositiveInteger(value) {
-  const parsed = Number(value);
-
-  if (!Number.isInteger(parsed) || parsed <= 0) {
-    return null;
-  }
-
-  return parsed;
-}
-
-export async function GET(request) {
+export async function GET() {
   try {
     const auth = await requireRider();
 
@@ -117,48 +118,43 @@ export async function GET(request) {
       return auth.error;
     }
 
-    const { searchParams } = new URL(request.url);
-    const tripId = normalizeText(searchParams.get("id"));
+    const [activeTrip, history] =
+      await Promise.all([
+        getActiveTrip(auth.user.id),
 
-    if (tripId) {
-      const trip = await prisma.trip.findFirst({
-        where: {
-          id: tripId,
-          riderId: auth.user.id,
-        },
-      });
-
-      if (!trip) {
-        return NextResponse.json(
-          { error: "Trip not found." },
-          { status: 404 }
-        );
-      }
-
-      return NextResponse.json({
-        trip: serializeTrip(trip),
-      });
-    }
-
-    const trips = await prisma.trip.findMany({
-      where: {
-        riderId: auth.user.id,
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-      take: 50,
-    });
-
-    return NextResponse.json({
-      trips: trips.map(serializeTrip),
-    });
-  } catch (error) {
-    console.error("TRIPS_GET_ERROR", error);
+        prisma.trip.findMany({
+          where: {
+            riderId: auth.user.id,
+            status: {
+              in: [
+                "COMPLETED",
+                "CANCELLED",
+              ],
+            },
+          },
+          orderBy: {
+            createdAt: "desc",
+          },
+          take: 20,
+        }),
+      ]);
 
     return NextResponse.json(
-      { error: "Unable to fetch trips." },
-      { status: 500 }
+      {
+        activeTrip: serializeTrip(activeTrip),
+        history: history.map(serializeTrip),
+      },
+      { status: 200 }
+    );
+  } catch (error) {
+    console.error(
+      "Rider trip GET failed:",
+      error
+    );
+
+    return jsonError(
+      "Unable to load rider trips.",
+      500
     );
   }
 }
@@ -176,99 +172,237 @@ export async function POST(request) {
     try {
       body = await request.json();
     } catch {
-      return badRequest("Request body must be valid JSON.");
-    }
-
-    const pickupLocation = normalizeText(body.pickupLocation);
-    const dropoffLocation = normalizeText(body.dropoffLocation);
-
-    const distanceKm = parsePositiveNumber(body.distanceKm);
-    const estimatedMins = parsePositiveInteger(body.estimatedMins);
-    const totalFare = parsePositiveNumber(body.totalFare);
-
-    if (!pickupLocation) {
-      return badRequest("Pickup location is required.");
-    }
-
-    if (!dropoffLocation) {
-      return badRequest("Dropoff location is required.");
-    }
-
-    if (pickupLocation.length > 250) {
-      return badRequest("Pickup location is too long.");
-    }
-
-    if (dropoffLocation.length > 250) {
-      return badRequest("Dropoff location is too long.");
-    }
-
-    if (distanceKm === null) {
-      return badRequest("Distance must be a positive number.");
-    }
-
-    if (estimatedMins === null) {
-      return badRequest(
-        "Estimated minutes must be a positive integer."
+      return jsonError(
+        "Invalid JSON body.",
+        400
       );
     }
 
-    if (totalFare === null) {
-      return badRequest("Total fare must be a positive number.");
+    const pickupLocation =
+      cleanText(body.pickupLocation);
+
+    const dropoffLocation =
+      cleanText(body.dropoffLocation);
+
+    const distanceKm =
+      parsePositiveNumber(body.distanceKm);
+
+    const estimatedMins =
+      parsePositiveNumber(body.estimatedMins);
+
+    if (!pickupLocation) {
+      return jsonError(
+        "Pickup location is required.",
+        400
+      );
     }
 
-    const activeTrip = await prisma.trip.findFirst({
-      where: {
-        riderId: auth.user.id,
-        status: {
-          in: [
-            "PENDING",
-            "SEARCHING",
-            "DRIVER_ASSIGNED",
-            "DRIVER_ARRIVING",
-            "IN_PROGRESS",
-          ],
-        },
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-    });
+    if (!dropoffLocation) {
+      return jsonError(
+        "Drop-off location is required.",
+        400
+      );
+    }
 
-    if (activeTrip) {
-      return NextResponse.json(
-        {
-          error:
-            "You already have an active trip. Complete or cancel it before booking another ride.",
-          trip: serializeTrip(activeTrip),
-        },
-        { status: 409 }
+    if (distanceKm === null) {
+      return jsonError(
+        "Distance must be a positive number.",
+        400
+      );
+    }
+
+    if (estimatedMins === null) {
+      return jsonError(
+        "Estimated duration must be a positive number.",
+        400
+      );
+    }
+
+    const existing =
+      await getActiveTrip(auth.user.id);
+
+    if (existing) {
+      return jsonError(
+        "You already have an active trip. Complete or cancel it before booking another ride.",
+        409
+      );
+    }
+
+    /*
+     * SECURITY:
+     * Never trust totalFare supplied by the browser.
+     * Fare is calculated here from server-owned pricing rules.
+     */
+    const pricing = calculateFare(
+      distanceKm,
+      estimatedMins
+    );
+
+    if (
+      !pricing ||
+      !Number.isFinite(
+        Number(pricing.totalFare)
+      ) ||
+      Number(pricing.totalFare) <= 0
+    ) {
+      throw new Error(
+        "Pricing module returned an invalid fare."
       );
     }
 
     const trip = await prisma.trip.create({
       data: {
         riderId: auth.user.id,
+        status: "SEARCHING",
         pickupLocation,
         dropoffLocation,
         distanceKm,
         estimatedMins,
-        totalFare,
-        status: "PENDING",
+        totalFare: Number(
+          pricing.totalFare
+        ),
       },
     });
 
     return NextResponse.json(
       {
         trip: serializeTrip(trip),
+        pricing: {
+          totalFare: Number(
+            pricing.totalFare
+          ),
+        },
       },
       { status: 201 }
     );
   } catch (error) {
-    console.error("TRIPS_POST_ERROR", error);
+    console.error(
+      "Rider trip POST failed:",
+      error
+    );
+
+    return jsonError(
+      "Unable to create trip.",
+      500
+    );
+  }
+}
+
+export async function PATCH(request) {
+  try {
+    const auth = await requireRider();
+
+    if (auth.error) {
+      return auth.error;
+    }
+
+    let body;
+
+    try {
+      body = await request.json();
+    } catch {
+      return jsonError(
+        "Invalid JSON body.",
+        400
+      );
+    }
+
+    const tripId = cleanText(body.tripId);
+    const action = cleanText(
+      body.action
+    ).toLowerCase();
+
+    if (!tripId) {
+      return jsonError(
+        "Trip ID is required.",
+        400
+      );
+    }
+
+    if (action !== "cancel") {
+      return jsonError(
+        "Unsupported rider trip action.",
+        400
+      );
+    }
+
+    const trip =
+      await prisma.trip.findFirst({
+        where: {
+          id: tripId,
+          riderId: auth.user.id,
+        },
+      });
+
+    if (!trip) {
+      return jsonError(
+        "Trip not found.",
+        404
+      );
+    }
+
+    if (
+      !RIDER_CANCELLABLE_STATUSES.includes(
+        trip.status
+      )
+    ) {
+      return jsonError(
+        "This trip can no longer be cancelled by the rider.",
+        409
+      );
+    }
+
+    /*
+     * updateMany gives us a database-level status guard.
+     * If a driver advances the trip between our read and write,
+     * cancellation will fail rather than overwrite that state.
+     */
+    const result =
+      await prisma.trip.updateMany({
+        where: {
+          id: trip.id,
+          riderId: auth.user.id,
+          status: {
+            in: RIDER_CANCELLABLE_STATUSES,
+          },
+        },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: new Date(),
+        },
+      });
+
+    if (result.count !== 1) {
+      return jsonError(
+        "Trip state changed before cancellation could be completed.",
+        409
+      );
+    }
+
+    const cancelledTrip =
+      await prisma.trip.findUnique({
+        where: {
+          id: trip.id,
+        },
+      });
 
     return NextResponse.json(
-      { error: "Unable to create trip." },
-      { status: 500 }
+      {
+        trip: serializeTrip(
+          cancelledTrip
+        ),
+      },
+      { status: 200 }
+    );
+  } catch (error) {
+    console.error(
+      "Rider trip PATCH failed:",
+      error
+    );
+
+    return jsonError(
+      "Unable to update trip.",
+      500
     );
   }
 }
