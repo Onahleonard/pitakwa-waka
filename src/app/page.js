@@ -93,7 +93,13 @@ export default function PitakwaWakaBooking() {
   }, []);
 
   useEffect(() => {
-    loadSession();
+    const initialLoad = window.setTimeout(() => {
+      void loadSession();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(initialLoad);
+    };
   }, [loadSession]);
 
   useEffect(() => {
@@ -101,7 +107,13 @@ export default function PitakwaWakaBooking() {
       return;
     }
 
-    loadTrips();
+    const initialLoad = window.setTimeout(() => {
+      void loadTrips();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(initialLoad);
+    };
   }, [user, loadTrips]);
 
   useEffect(() => {
@@ -109,10 +121,12 @@ export default function PitakwaWakaBooking() {
       return;
     }
 
+    const tripId = activeTrip.id;
+
     const interval = window.setInterval(async () => {
       try {
         const response = await fetch(
-          `/api/trips?id=${encodeURIComponent(activeTrip.id)}`,
+          `/api/trips?id=${encodeURIComponent(tripId)}`,
           {
             method: "GET",
             credentials: "include",
@@ -135,7 +149,7 @@ export default function PitakwaWakaBooking() {
     }, 5000);
 
     return () => window.clearInterval(interval);
-  }, [activeTrip?.id, activeTrip?.status]);
+  }, [activeTrip]);
 
   function handleChange(event) {
     const { name, value } = event.target;
