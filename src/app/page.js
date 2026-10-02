@@ -350,6 +350,10 @@ export default function PitakwaWakaBooking() {
       void loadSession();
     }, 0);
 
+    return () => {
+      window.clearTimeout(initialLoad);
+    };
+  }, [loadSession]);
 
   async function refreshRiderTrip() {
     try {
@@ -451,10 +455,6 @@ export default function PitakwaWakaBooking() {
       window.clearInterval(interval);
     };
   }, []);
-return () => {
-      window.clearTimeout(initialLoad);
-    };
-  }, [loadSession]);
 
   useEffect(() => {
     if (!user) {
