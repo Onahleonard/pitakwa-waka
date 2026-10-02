@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
@@ -55,6 +55,9 @@ function serializeTrip(trip) {
     id: trip.id,
     riderId: trip.riderId,
     driverId: trip.driverId,
+    driverName: trip.driverName,
+    vehicleModel: trip.vehicleModel,
+    licensePlate: trip.licensePlate,
     status: trip.status,
     pickupLocation: trip.pickupLocation,
     dropoffLocation: trip.dropoffLocation,

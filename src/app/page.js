@@ -23,12 +23,268 @@ function formatNaira(value) {
   }).format(Number(value || 0));
 }
 
+
+const RIDER_TRIP_LIFECYCLE = {
+  PENDING: {
+    label: "Preparing request",
+    description: "Your ride request is being prepared.",
+    step: 0,
+  },
+  SEARCHING: {
+    label: "Finding your driver",
+    description: "Nearby approved drivers can now accept your request.",
+    step: 1,
+  },
+  DRIVER_ASSIGNED: {
+    label: "Driver assigned",
+    description: "Your driver accepted the trip and is preparing to pick you up.",
+    step: 2,
+  },
+  DRIVER_ARRIVING: {
+    label: "Driver on the way",
+    description: "Your driver is travelling to your pickup location.",
+    step: 3,
+  },
+  DRIVER_ARRIVED: {
+    label: "Driver has arrived",
+    description: "Meet your driver at the pickup point.",
+    step: 4,
+  },
+  IN_PROGRESS: {
+    label: "Trip in progress",
+    description: "You are on your way to the destination.",
+    step: 5,
+  },
+  COMPLETED: {
+    label: "Trip completed",
+    description: "You have arrived at your destination.",
+    step: 6,
+  },
+  CANCELLED: {
+    label: "Trip cancelled",
+    description: "This ride request was cancelled.",
+    step: -1,
+  },
+};
+
+const RIDER_PROGRESS_STEPS = [
+  "Requested",
+  "Matched",
+  "Approaching",
+  "Arrived",
+  "On trip",
+  "Completed",
+];
+
+function getRiderTripLifecycle(status) {
+  return (
+    RIDER_TRIP_LIFECYCLE[status] || {
+      label: status || "Ride status",
+      description: "Your ride status is being updated.",
+      step: 0,
+    }
+  );
+}
+
+function RiderLiveTripCard({
+  trip,
+  onCancel,
+  cancelling,
+}) {
+  if (!trip) {
+    return null;
+  }
+
+  const lifecycle = getRiderTripLifecycle(
+    trip.status
+  );
+
+  const canCancel = [
+    "PENDING",
+    "SEARCHING",
+    "DRIVER_ASSIGNED",
+    "DRIVER_ARRIVING",
+    "DRIVER_ARRIVED",
+  ].includes(trip.status);
+
+  return (
+    <section
+      style={{
+        marginTop: 24,
+        padding: 20,
+        borderRadius: 18,
+        border:
+          "1px solid rgba(15, 23, 42, 0.12)",
+        background: "rgba(255,255,255,0.96)",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          gap: 16,
+          alignItems: "flex-start",
+          flexWrap: "wrap",
+        }}
+      >
+        <div>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 12,
+              fontWeight: 800,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              opacity: 0.6,
+            }}
+          >
+            Live ride
+          </p>
+
+          <h2
+            style={{
+              margin: "6px 0 4px",
+              fontSize: 24,
+            }}
+          >
+            {lifecycle.label}
+          </h2>
+
+          <p
+            style={{
+              margin: 0,
+              opacity: 0.72,
+            }}
+          >
+            {lifecycle.description}
+          </p>
+        </div>
+
+        <strong>{trip.status}</strong>
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gap: 8,
+          marginTop: 18,
+        }}
+      >
+        <div>
+          <strong>Pickup:</strong>{" "}
+          {trip.pickupLocation}
+        </div>
+
+        <div>
+          <strong>Destination:</strong>{" "}
+          {trip.dropoffLocation}
+        </div>
+
+        <div>
+          <strong>Fare:</strong>{" "}
+          {"â‚¦"}
+          {Number(
+            trip.totalFare || 0
+          ).toLocaleString()}
+        </div>
+      </div>
+
+      {trip.driverId ? (
+        <div
+          style={{
+            marginTop: 18,
+            padding: 16,
+            borderRadius: 14,
+            background:
+              "rgba(15, 23, 42, 0.05)",
+          }}
+        >
+          <strong>
+            {trip.driverName || "Your driver"}
+          </strong>
+
+          {trip.vehicleModel ? (
+            <div style={{ marginTop: 6 }}>
+              {trip.vehicleModel}
+              {trip.licensePlate
+                ? ` Â· ${trip.licensePlate}`
+                : ""}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns:
+            "repeat(auto-fit, minmax(110px, 1fr))",
+          gap: 8,
+          marginTop: 18,
+        }}
+      >
+        {RIDER_PROGRESS_STEPS.map(
+          (step, index) => {
+            const completed =
+              lifecycle.step > 0 &&
+              index < lifecycle.step;
+
+            return (
+              <div
+                key={step}
+                style={{
+                  padding: "10px 8px",
+                  borderRadius: 10,
+                  textAlign: "center",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  background: completed
+                    ? "rgba(15, 23, 42, 0.12)"
+                    : "rgba(15, 23, 42, 0.04)",
+                  opacity: completed
+                    ? 1
+                    : 0.55,
+                }}
+              >
+                {step}
+              </div>
+            );
+          }
+        )}
+      </div>
+
+      {canCancel ? (
+        <button
+          type="button"
+          onClick={() => onCancel(trip.id)}
+          disabled={cancelling}
+          style={{
+            marginTop: 18,
+            padding: "12px 18px",
+            borderRadius: 12,
+            cursor: cancelling
+              ? "not-allowed"
+              : "pointer",
+          }}
+        >
+          {cancelling
+            ? "Cancelling..."
+            : "Cancel ride"}
+        </button>
+      ) : null}
+    </section>
+  );
+}
 export default function PitakwaWakaBooking() {
   const [user, setUser] = useState(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [activeTrip, setActiveTrip] = useState(null);
+  const [tripSyncError, setTripSyncError] =
+    useState("");
+  const [cancellingTrip, setCancellingTrip] =
+    useState(false);
   const [message, setMessage] = useState("");
   const [formData, setFormData] = useState(DEFAULT_FORM);
 
@@ -77,14 +333,11 @@ export default function PitakwaWakaBooking() {
       }
 
       const data = await response.json();
-      const trips = Array.isArray(data.trips) ? data.trips : [];
+      const current = data.activeTrip || null;
 
-      const current = trips.find(
-        (trip) => !TERMINAL_STATUSES.has(trip.status)
-      );
+      setActiveTrip(current);
 
       if (current) {
-        setActiveTrip(current);
         setStep(4);
       }
     } catch (error) {
@@ -97,7 +350,108 @@ export default function PitakwaWakaBooking() {
       void loadSession();
     }, 0);
 
+
+  async function refreshRiderTrip() {
+    try {
+      const response = await fetch(
+        "/api/trips",
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
+
+      if (response.status === 401) {
+        setActiveTrip(null);
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          "Unable to refresh your live ride."
+        );
+      }
+
+      const data = await response.json();
+
+      setActiveTrip(
+        data.activeTrip || null
+      );
+      setTripSyncError("");
+    } catch (error) {
+      setTripSyncError(
+        error?.message ||
+          "Unable to refresh your live ride."
+      );
+    }
+  }
+
+  async function cancelRiderTrip(tripId) {
+    if (!tripId || cancellingTrip) {
+      return;
+    }
+
+    setCancellingTrip(true);
+    setTripSyncError("");
+
+    try {
+      const response = await fetch(
+        "/api/trips",
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type":
+              "application/json",
+          },
+          body: JSON.stringify({
+            tripId,
+            action: "cancel",
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Unable to cancel this ride."
+        );
+      }
+
+      await refreshRiderTrip();
+    } catch (error) {
+      setTripSyncError(
+        error?.message ||
+          "Unable to cancel this ride."
+      );
+    } finally {
+      setCancellingTrip(false);
+    }
+  }
+
+  useEffect(() => {
+    let disposed = false;
+
+    async function sync() {
+      if (disposed) {
+        return;
+      }
+
+      await refreshRiderTrip();
+    }
+
+    sync();
+
+    const interval =
+      window.setInterval(sync, 3000);
+
     return () => {
+      disposed = true;
+      window.clearInterval(interval);
+    };
+  }, []);
+return () => {
       window.clearTimeout(initialLoad);
     };
   }, [loadSession]);
@@ -313,7 +667,7 @@ return (
                 Account
               </p>
               <p className="text-xs font-semibold text-emerald-400">
-                {user.role} Â· {user.status}
+                {user.role} Ã‚Â· {user.status}
               </p>
             </div>
           </div>
@@ -335,7 +689,7 @@ return (
                         : "bg-slate-800 text-slate-500"
                   }`}
                 >
-                  {step > number ? "âœ“" : number}
+                  {step > number ? "Ã¢Å“â€œ" : number}
                 </span>
 
                 {number < 3 && (
@@ -646,7 +1000,7 @@ return (
                       <p className="mt-1 text-xs text-slate-400">
                         {activeTrip.vehicleModel}
                         {activeTrip.licensePlate
-                          ? ` Â· ${activeTrip.licensePlate}`
+                          ? ` Ã‚Â· ${activeTrip.licensePlate}`
                           : ""}
                       </p>
                     )}
@@ -672,6 +1026,26 @@ return (
           )}
         </section>
       </div>
-    </main>
+
+      {tripSyncError ? (
+        <p
+          role="alert"
+          style={{
+            marginTop: 16,
+            fontWeight: 700,
+          }}
+        >
+          {tripSyncError}
+        </p>
+      ) : null}
+
+      {activeTrip ? (
+        <RiderLiveTripCard
+          trip={activeTrip}
+          onCancel={cancelRiderTrip}
+          cancelling={cancellingTrip}
+        />
+      ) : null}
+</main>
   );
 }
